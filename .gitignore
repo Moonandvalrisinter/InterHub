@@ -1,0 +1,8 @@
+node_modules/
+release/
+release-*/
+
+# Fontshare font software is not redistributable in this public repository.
+/Fonts/
+ui/fonts/Boska-*
+ui/fonts/Synonym-*

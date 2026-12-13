@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="theme-color" content="#17151a" />
+    <title>InterHub — Vos univers, réunis</title>
+    <link rel="stylesheet" href="./styles.css" />
+  </head>
+  <body>
+    <div class="grain-overlay" aria-hidden="true"></div>
+    <aside class="rail" aria-label="Applications">
+      <div class="rail-brand drag-region" aria-label="InterHub">
+        <svg viewBox="0 0 42 42" aria-hidden="true"><path d="M11 28V12l20 18V12" /><path d="M7 34h28" /></svg>
+      </div>
+      <div class="rail-divider"></div>
+      <nav class="app-nav" id="app-nav">
+        <button class="app-switcher active" type="button" data-select-app="music" aria-label="InterMusic" aria-pressed="true" style="--app-accent: 255 113 62">
+          <span class="active-rail"></span>
+          <img class="switcher-icon" src="./images/music-logo.png" alt="" />
+          <span class="tooltip">InterMusic</span>
+        </button>
+        <button class="app-switcher" type="button" data-select-app="movies" aria-label="InterMovies" aria-pressed="false" style="--app-accent: 164 138 221">
+          <span class="active-rail"></span>
+          <img class="switcher-icon" src="./images/movies-logo.png" alt="" />
+          <span class="tooltip">InterMovies</span>
+        </button>
+      </nav>
+      <div class="rail-bottom">
+        <button class="rail-tool" id="locate-app" type="button" aria-label="Localiser l’application" title="Localiser l’application">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4 4M11 8v6m-3-3h6" /></svg>
+          <span class="tooltip">Localiser l’application</span>
+        </button>
+        <span class="rail-version">IH</span>
+      </div>
+    </aside>
+
+    <main class="main-shell" id="app-stage">
+      <header class="titlebar drag-region">
+        <div class="window-wordmark"><span>INTER</span>HUB <i>·</i> VOTRE ESPACE</div>
+        <div class="window-controls no-drag">
+          <button type="button" data-window-action="minimize" aria-label="Réduire" title="Réduire">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12h14" /></svg>
+          </button>
+          <button type="button" data-window-action="maximize" aria-label="Agrandir" title="Agrandir">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="1" /></svg>
+          </button>
+          <button class="close-window" type="button" data-window-action="close" aria-label="Fermer" title="Fermer">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18" /></svg>
+          </button>
+        </div>
+      </header>
+
+      <section class="app-page" data-app="music" style="--app-accent: 255 113 62">
+        <div class="backdrop" aria-hidden="true">
+          <div class="backdrop-art music-art"><div class="music-orbit"></div><div class="music-record"><i></i></div><div class="music-light"></div></div>
+          <div class="backdrop-shade"></div>
+          <div class="backdrop-tint"></div>
+          <div class="backdrop-floor"></div>
+          <div class="grain"></div>
+        </div>
+        <div class="page-top">
+          <div class="tabs" role="radiogroup" aria-label="Informations sur l’application">
+            <label class="tab-option">
+              <input class="tab-radio" type="radio" name="app-view" value="preview" data-view="preview" checked />
+              <span class="tab-button"><span class="tab-label">Aperçu</span></span>
+            </label>
+            <label class="tab-option">
+              <input class="tab-radio" type="radio" name="app-view" value="details" data-view="details" />
+              <span class="tab-button"><span class="tab-label">Détails</span></span>
+            </label>
+          </div>
+        </div>
+
+        <div class="stage-scroll">
+          <div class="feature-content" id="feature-content">
+            <div class="preview-panel active" data-panel="preview">
+              <div class="feature-heading">
+                <div class="app-emblem music-emblem" aria-hidden="true">
+                  <img src="./images/music-logo.png" alt="" />
+                </div>
+                <div class="feature-title">
+                  <div class="eyebrow"><span class="eyebrow-name">INTER / 01</span><i></i><span class="status-indicator"><b></b><span class="status-label">PRÊT À LANCER</span></span></div>
+                  <h1 class="app-name">Inter<span>Music</span></h1>
+                </div>
+              </div>
+              <div class="feature-copy">
+                <p class="tagline">La musique, à votre façon.</p>
+                <p class="description">Retrouvez vos morceaux, explorez de nouvelles découvertes et laissez vos playlists donner le ton.</p>
+              </div>
+              <div class="action-row">
+                <button class="launch-button minecraft-action" type="button" data-action="launch"><span class="minecraft-face"><svg class="install-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v10m0 0 4-4m-4 4-4-4M5 18v2h14v-2" /></svg><span class="launch-label">Lancer l’application</span></span></button>
+                <button class="stop-button minecraft-action" type="button" data-action="stop" aria-label="Arrêter InterMusic" title="Arrêter l’application" hidden>
+                  <span class="minecraft-face">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"></rect><path d="M3.5 8.5h17"></path><circle cx="12" cy="12" r="1.7"></circle><path d="M8.8 17.5c.4-1.8 1.5-2.8 3.2-2.8s2.8 1 3.2 2.8"></path></svg>
+                    <span>Arrêter</span>
+                  </span>
+                </button>
+                <button class="uninstall-button minecraft-action" type="button" data-action="uninstall" aria-label="Désinstaller InterMusic" title="Désinstaller l’application" disabled>
+                  <span class="minecraft-face">
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 11v6m4-6v6M6 7l1 13h10l1-13M9 7V4h6v3" /></svg>
+                  </span>
+                </button>
+              </div>
+              <div class="app-facts">
+                <span class="fact-platform"><i class="windows-icon">▦</i> WINDOWS</span>
+                <span class="fact-divider"></span>
+                <span class="fact-version">APPLICATION DE BUREAU</span>
+                <span class="fact-divider"></span>
+                <span class="fact-health"><i></i> FICHIERS PERSONNELS CONSERVÉS</span>
+              </div>
+              <button class="github-link" type="button" data-action="github" aria-label="Voir InterMusic sur GitHub">
+                <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M7.99992 1.33331C7.12444 1.33331 6.25753 1.50575 5.4487 1.84078C4.63986 2.17581 3.90493 2.66688 3.28587 3.28593C2.03563 4.53618 1.33325 6.23187 1.33325 7.99998C1.33325 10.9466 3.24659 13.4466 5.89325 14.3333C6.22659 14.3866 6.33325 14.18 6.33325 14C6.33325 13.8466 6.33325 13.4266 6.33325 12.8733C4.48659 13.2733 4.09325 11.98 4.09325 11.98C3.78659 11.2066 3.35325 11 3.35325 11C2.74659 10.5866 3.39992 10.6 3.39992 10.6C4.06659 10.6466 4.41992 11.2866 4.41992 11.2866C4.99992 12.3 5.97992 12 6.35992 11.84C6.41992 11.4066 6.59325 11.1133 6.77992 10.9466C5.29992 10.78 3.74659 10.2066 3.74659 7.66665C3.74659 6.92665 3.99992 6.33331 4.43325 5.85998C4.36659 5.69331 4.13325 4.99998 4.49992 4.09998C4.49992 4.09998 5.05992 3.91998 6.33325 4.77998C6.85992 4.63331 7.43325 4.55998 7.99992 4.55998C8.56659 4.55998 9.13992 4.63331 9.66659 4.77998C10.9399 3.91998 11.4999 4.09998 11.4999 4.09998C11.8666 4.99998 11.6333 5.69331 11.5666 5.85998C11.9999 6.33331 12.2533 6.92665 12.2533 7.66665C12.2533 10.2133 10.6933 10.7733 9.20659 10.94C9.44659 11.1466 9.66659 11.5533 9.66659 12.1733C9.66659 13.0666 9.66659 13.7866 9.66659 14C9.66659 14.18 9.77325 14.3933 10.1133 14.3333C12.7599 13.44 14.6666 10.9466 14.6666 7.99998C14.6666 7.1245 14.4941 6.25759 14.1591 5.44876C13.8241 4.63992 13.333 3.90499 12.714 3.28593C12.0949 2.66688 11.36 2.17581 10.5511 1.84078C9.7423 1.50575 8.8754 1.33331 7.99992 1.33331Z" /></svg>
+                <span>Voir sur GitHub</span>
+              </button>
+            </div>
+            <div class="details-panel" data-panel="details" hidden>
+              <span class="details-kicker">DANS VOTRE HUB</span>
+              <h2 class="details-title">Tout ce qu’il faut.<br /><em>Rien de superflu.</em></h2>
+              <p class="details-description"></p>
+              <div class="details-list">
+                <div><span class="details-index">01</span><span>Lancer depuis InterHub</span><b>↗</b></div>
+                <div><span class="details-index">02</span><span>Arrêter l’application à la demande</span><b>■</b></div>
+                <div><span class="details-index">03</span><span>Choisir une installation sur cet appareil</span><b>⌕</b></div>
+                <div><span class="details-index">04</span><span>Désinstaller sans effacer vos données</span><b>↘</b></div>
+              </div>
+              <button class="locate-button" type="button" data-action="locate"><span>⌕</span> Localiser une installation <b>↗</b></button>
+            </div>
+          </div>
+          <div class="stage-footer"><span class="stage-count">01 <i></i> 02</span><span class="stage-caption">VOTRE UNIVERS. UN SEUL ENDROIT.</span></div>
+        </div>
+      </section>
+    </main>
+    <div class="toast" id="toast" role="status" aria-live="polite"></div>
+    <!-- From Uiverse.io by seyed-mohsen-mousavi - https://uiverse.io/seyed-mohsen-mousavi/heavy-cobra-18 -->
+    <!-- MIT License, Copyright (c) seyed-mohsen-mousavi (SEYED) -->
+    <aside class="error-card" id="error-card" role="alert" aria-live="assertive" hidden>
+      <div class="error-alert">
+        <div class="error-alert-content">
+          <div class="error-alert-icon" aria-hidden="true">
+            <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor">
+              <path stroke-linecap="round" stroke-linejoin="round" d="M12 9v3.75m9-.75a9 9 0 1 1-18 0 9 9 0 0 1 18 0Zm-9 3.75h.008v.008H12v-.008Z"></path>
+            </svg>
+          </div>
+          <div class="error-alert-copy">
+            <p class="error-alert-title">Une erreur est survenue</p>
+            <p class="error-alert-description" id="error-description"></p>
+          </div>
+        </div>
+        <button class="error-alert-close" id="error-dismiss" type="button" aria-label="Fermer le message d’erreur" title="Fermer">
+          <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.5" stroke="currentColor" aria-hidden="true">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12"></path>
+          </svg>
+        </button>
+      </div>
+    </aside>
+    <script src="./renderer.js"></script>
+  </body>
+</html>
