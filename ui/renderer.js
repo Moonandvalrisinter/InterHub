@@ -10,11 +10,10 @@ const setupWizard = document.getElementById('setup-wizard');
 const setupProgress = document.getElementById('setup-progress');
 const setupMusicChoice = document.getElementById('setup-music');
 const setupMoviesChoice = document.getElementById('setup-movies');
-const setupMusicTheme = document.getElementById('setup-music-theme');
-const setupMoviesTheme = document.getElementById('setup-movies-theme');
 const setupAudioEnabled = document.getElementById('setup-audio-enabled');
 const setupAudioVolume = document.getElementById('setup-audio-volume');
 const setupAudioValue = document.getElementById('setup-audio-value');
+const setupDirectory = document.getElementById('setup-directory');
 const audio = document.getElementById('background-audio');
 const audioToggle = document.getElementById('audio-toggle');
 const audioVolume = document.getElementById('audio-volume');
@@ -23,7 +22,6 @@ let toastTimer;
 let appsById = new Map();
 let activeAppId = 'music';
 let activeView = 'preview';
-let setupStep = 'apps';
 let audioPreferences = { enabled: true, volume: 0.2 };
 let audioSaveTimer;
 
@@ -162,7 +160,9 @@ async function act(button, action) {
       if (app.status === 'missing' || app.status === 'update') {
         const updating = app.status === 'update';
         const result = await window.onehub.install(activeAppId);
-        notify(result.source === 'local'
+        notify(result.source === 'installed'
+         ? `${app.name} a été installé dans le dossier InterHub.`
+         : result.source === 'local'
           ? updating
             ? `La mise à jour de ${app.name} a été lancée.`
             : `L’installateur de ${app.name} a été lancé.`
@@ -258,38 +258,6 @@ function saveAudioPreferences() {
 
 function applyHubTheme(theme) {
   document.body.dataset.hubTheme = ['studio', 'midnight', 'plum'].includes(theme) ? theme : 'studio';
-  document.querySelectorAll('[data-theme-option]').forEach(option => {
-    option.classList.toggle('selected', option.dataset.themeOption === document.body.dataset.hubTheme);
-  });
-}
-
-function setSetupStep(step) {
-  setupStep = step;
-  document.querySelectorAll('[data-setup-step]').forEach(section => {
-    section.hidden = section.dataset.setupStep !== step;
-  });
-  document.querySelector('#setup-back').hidden = step === 'apps';
-  document.querySelector('#setup-next').hidden = step !== 'apps';
-  document.querySelector('#setup-finish').hidden = step !== 'appearance';
-  document.querySelector('.setup-version').textContent = step === 'apps' ? '01 / 02' : '02 / 02';
-  document.querySelectorAll('.setup-step-dots i').forEach((dot, index) => {
-    dot.classList.toggle('active', index === (step === 'apps' ? 0 : 1));
-  });
-  document.getElementById('setup-kicker').textContent = step === 'apps'
-    ? 'VOTRE ESPACE, VOS APPLICATIONS'
-    : 'UNE AMBIANCE À VOTRE IMAGE';
-  document.getElementById('setup-title').innerHTML = step === 'apps'
-    ? 'Quelles applications<br />souhaitez-vous installer&nbsp;?'
-    : 'Choisissez votre<br />ambiance.';
-  document.getElementById('setup-description').textContent = step === 'apps'
-    ? 'Choisissez une ou plusieurs applications. InterHub téléchargera leur installateur depuis leurs releases officielles.'
-    : 'Personnalisez le hub et choisissez le thème de chaque application sélectionnée.';
-  setupProgress.textContent = '';
-}
-
-function updateSetupAppThemes() {
-  setupMusicTheme.closest('.setup-setting').hidden = !setupMusicChoice.checked;
-  setupMoviesTheme.closest('.setup-setting').hidden = !setupMoviesChoice.checked;
 }
 
 async function finishSetup() {
@@ -300,21 +268,16 @@ async function finishSetup() {
     setupProgress.textContent = 'Sélectionnez au moins une application.';
     return;
   }
-  const theme = document.querySelector('input[name="hub-theme"]:checked').value;
   const settings = {
     selectedApps,
-    theme,
     backgroundMusic: setupAudioEnabled.checked,
     backgroundVolume: Number(setupAudioVolume.value) / 100,
-    musicSurface: setupMusicTheme.value,
-    movieSurface: setupMoviesTheme.value,
   };
   const finishButton = document.getElementById('setup-finish');
   finishButton.disabled = true;
   setupProgress.textContent = 'Enregistrement de votre configuration…';
   try {
     const result = await window.onehub.completeSetup(settings);
-    applyHubTheme(theme);
     audioPreferences = { enabled: settings.backgroundMusic, volume: settings.backgroundVolume };
     updateAudioControls();
     setupWizard.hidden = true;
@@ -328,14 +291,16 @@ async function finishSetup() {
       setupProgress.textContent = `Préparation de ${definition.name}…`;
       try {
         const install = await window.onehub.install(id);
-        if (install.source === 'downloaded') notify(`L’installateur de ${definition.name} a été téléchargé et lancé.`);
+        if (install.source === 'installed') notify(`${definition.name} a été installé dans le dossier InterHub.`);
+        else if (install.source === 'downloaded') notify(`L’installateur de ${definition.name} a été téléchargé et lancé.`);
         else if (install.source === 'local') notify(`L’installateur de ${definition.name} a été lancé.`);
         else if (install.source === 'releases') notify(`Aucun installateur n’est encore publié pour ${definition.name} ; sa page des versions est ouverte.`);
+        else if (install.source === 'web') notify(`La page de téléchargement de ${definition.name} s’est ouverte.`);
       } catch (error) {
         notify(`Impossible de préparer ${definition.name} : ${error.message}`, true);
       }
     }
-    setupProgress.textContent = 'Configuration terminée. Les préférences des applications seront appliquées à leur prochaine ouverture.';
+    setupProgress.textContent = 'Configuration terminée. Vos applications sont gérées depuis InterHub.';
   } catch (error) {
     setupProgress.textContent = error.message || 'Impossible d’enregistrer la configuration.';
   } finally {
@@ -343,8 +308,6 @@ async function finishSetup() {
   }
 }
 
-setupMusicChoice.addEventListener('change', updateSetupAppThemes);
-setupMoviesChoice.addEventListener('change', updateSetupAppThemes);
 setupAudioEnabled.addEventListener('change', () => {
   audioPreferences.enabled = setupAudioEnabled.checked;
   updateAudioControls();
@@ -357,18 +320,6 @@ setupAudioVolume.addEventListener('input', () => {
   updateAudioControls();
   if (audioPreferences.enabled) playBackgroundMusic();
 });
-document.querySelectorAll('input[name="hub-theme"]').forEach(input => {
-  input.addEventListener('change', () => applyHubTheme(input.value));
-});
-document.getElementById('setup-next').addEventListener('click', () => {
-  if (!setupMusicChoice.checked && !setupMoviesChoice.checked) {
-    setupProgress.textContent = 'Sélectionnez au moins une application.';
-    return;
-  }
-  updateSetupAppThemes();
-  setSetupStep('appearance');
-});
-document.getElementById('setup-back').addEventListener('click', () => setSetupStep('apps'));
 document.getElementById('setup-finish').addEventListener('click', finishSetup);
 audioToggle.addEventListener('click', () => {
   audioPreferences.enabled = !audioPreferences.enabled;
@@ -399,6 +350,7 @@ if (window.onehub) {
   });
   window.onehub.getSetupState().then(settings => {
     applyHubTheme(settings.theme);
+    setupDirectory.textContent = settings.installDirectory;
     audioPreferences = {
       enabled: settings.backgroundMusic,
       volume: settings.backgroundVolume,
@@ -412,7 +364,6 @@ if (window.onehub) {
       return;
     }
     setupWizard.hidden = false;
-    setSetupStep('apps');
   }).catch(error => notify(error.message, true));
   window.addEventListener('focus', () => {
     window.onehub.listApps().then(renderApps).catch(error => notify(error.message, true));

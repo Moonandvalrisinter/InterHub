@@ -11,11 +11,11 @@ npm install
 npm start
 ```
 
-Le hub repère InterMusic dans son dossier d’installation Windows et les versions locales prêtes à démarrer placées à côté du dossier `InterHub`. Utilisez l’icône de recherche dans la barre latérale, ou l’onglet **Détails**, pour localiser une autre installation.
+Lors de la première configuration, choisissez les applications à installer. Le hub, les applications portables et les installateurs téléchargés sont rangés dans `%LOCALAPPDATA%\InterHub` (`Apps` et `Installers`). Les préférences du hub et les données des applications restent dans leurs dossiers de données utilisateur ; elles ne sont pas supprimées lors d’une désinstallation. Les anciennes installations d’InterMusic sont également détectées.
 
-Les applications lancées par InterHub peuvent être arrêtées depuis leur fiche. La désinstallation demande confirmation : InterMusic utilise son propre désinstalleur Windows ; pour une application portable ajoutée manuellement, seul le fichier `.exe` sélectionné est supprimé. Les données personnelles restent conservées.
+Les applications lancées par InterHub peuvent être arrêtées depuis leur fiche. La désinstallation demande confirmation : InterMusic utilise son propre désinstalleur Windows ; InterMovies installé dans le dossier du hub est retiré de `Apps` et du menu Démarrer. Les données personnelles restent conservées. Utilisez l’icône de recherche dans la barre latérale, ou l’onglet **Détails**, pour localiser une autre installation.
 
-Pour créer la version portable d’InterHub :
+Pour créer l’installateur Windows d’InterHub :
 
 ```sh
 npm run dist

@@ -169,69 +169,38 @@
     <section class="setup-wizard" id="setup-wizard" role="dialog" aria-modal="true" aria-labelledby="setup-title" hidden>
       <div class="setup-sheet">
         <header class="setup-header">
-          <div class="setup-brand"><span class="setup-mark">IH</span><span>INTERHUB <i>·</i> PREMIÈRE CONFIGURATION</span></div>
-          <span class="setup-version">01 / 02</span>
+          <div class="setup-brand"><span class="setup-mark">IH</span><span>INTERHUB <i>·</i> CONFIGURATION</span></div>
         </header>
         <div class="setup-body">
           <div class="setup-intro">
-            <span class="setup-kicker" id="setup-kicker">VOTRE ESPACE, VOS APPLICATIONS</span>
-            <h1 id="setup-title">Quelles applications<br />souhaitez-vous installer&nbsp;?</h1>
-            <p id="setup-description">Choisissez une ou plusieurs applications. InterHub téléchargera leur installateur depuis leurs releases officielles.</p>
-            <div class="setup-step-dots" aria-hidden="true"><i class="active"></i><i></i></div>
+            <span class="setup-kicker">VOTRE ESPACE, VOS APPLICATIONS</span>
+            <h1 id="setup-title">Vos applications,<br />un seul espace.</h1>
+            <p>Choisissez les applications à installer. Leurs réglages actuels et vos données resteront préservés.</p>
           </div>
-          <div class="setup-pages">
-            <div class="setup-page" data-setup-step="apps">
-              <label class="setup-app-choice" for="setup-music">
-                <input id="setup-music" type="checkbox" value="music" />
-                <span class="setup-app-logo"><img src="./images/music-logo.png" alt="" /></span>
-                <span class="setup-app-copy"><strong>InterMusic</strong><small>Écoutez et organisez votre musique.</small><em>RELEASE WINDOWS DISPONIBLE</em></span>
-                <span class="setup-check" aria-hidden="true"></span>
-              </label>
-              <label class="setup-app-choice" for="setup-movies">
-                <input id="setup-movies" type="checkbox" value="movies" />
-                <span class="setup-app-logo"><img src="./images/movies-logo.png" alt="" /></span>
-                <span class="setup-app-copy"><strong>InterMovies</strong><small>Explorez votre cinémathèque personnelle.</small><em>INSTALLATEUR SELON LES RELEASES</em></span>
-                <span class="setup-check" aria-hidden="true"></span>
-              </label>
-              <p class="setup-note">Vous pourrez aussi installer une application plus tard depuis sa fiche dans le hub.</p>
+          <div class="setup-options">
+            <label class="setup-app-choice" for="setup-music">
+              <input id="setup-music" type="checkbox" value="music" />
+              <span class="setup-app-logo"><img src="./images/music-logo.png" alt="" /></span>
+              <span class="setup-app-copy"><strong>InterMusic</strong><small>Écoutez et organisez votre musique.</small></span>
+              <span class="setup-check" aria-hidden="true"></span>
+            </label>
+            <label class="setup-app-choice" for="setup-movies">
+              <input id="setup-movies" type="checkbox" value="movies" />
+              <span class="setup-app-logo"><img src="./images/movies-logo.png" alt="" /></span>
+              <span class="setup-app-copy"><strong>InterMovies</strong><small>Explorez votre cinémathèque personnelle.</small></span>
+              <span class="setup-check" aria-hidden="true"></span>
+            </label>
+            <div class="setup-audio-setting">
+              <label class="setup-audio-toggle" for="setup-audio-enabled"><input id="setup-audio-enabled" type="checkbox" checked /><span><strong>Musique d’ambiance</strong><small>Contrôle du volume accessible dans la barre latérale.</small></span></label>
+              <label class="setup-audio-range" for="setup-audio-volume"><span>Volume</span><input id="setup-audio-volume" type="range" min="0" max="100" step="1" value="20" /><b id="setup-audio-value">20 %</b></label>
             </div>
-            <div class="setup-page" data-setup-step="appearance" hidden>
-              <div class="setup-theme-block">
-                <span class="setup-field-label">THÈME D’INTERHUB</span>
-                <div class="setup-theme-options" role="radiogroup" aria-label="Thème d’InterHub">
-                  <label class="setup-theme-option selected" data-theme-option="studio"><input type="radio" name="hub-theme" value="studio" checked /><span class="theme-swatch studio-swatch"></span><strong>Studio</strong><small>Graphite & corail</small></label>
-                  <label class="setup-theme-option" data-theme-option="midnight"><input type="radio" name="hub-theme" value="midnight" /><span class="theme-swatch midnight-swatch"></span><strong>Minuit</strong><small>Bleu profond</small></label>
-                  <label class="setup-theme-option" data-theme-option="plum"><input type="radio" name="hub-theme" value="plum" /><span class="theme-swatch plum-swatch"></span><strong>Prune</strong><small>Violet sombre</small></label>
-                </div>
-              </div>
-              <div class="setup-app-themes">
-                <label class="setup-setting">
-                  <span><strong>Thème InterMusic</strong><small>Appliqué à l’ouverture suivante de l’application.</small></span>
-                  <select id="setup-music-theme">
-                    <option value="obsidian">Obsidienne</option><option value="midnight">Minuit</option><option value="emerald">Émeraude</option><option value="plum">Prune</option><option value="light">Clair</option>
-                  </select>
-                </label>
-                <label class="setup-setting">
-                  <span><strong>Thème InterMovies</strong><small>Appliqué à l’ouverture suivante de l’application.</small></span>
-                  <select id="setup-movies-theme">
-                    <option value="cinema">Cinéma</option><option value="midnight">Minuit</option><option value="forest">Forêt</option><option value="plum">Prune</option><option value="slate">Ardoise</option>
-                  </select>
-                </label>
-              </div>
-              <div class="setup-audio-setting">
-                <label class="setup-audio-toggle" for="setup-audio-enabled"><input id="setup-audio-enabled" type="checkbox" checked /><span><strong>Musique d’ambiance</strong><small>Lecture en boucle, réglable depuis le bas de la barre latérale.</small></span></label>
-                <label class="setup-audio-range" for="setup-audio-volume"><span>Volume initial</span><input id="setup-audio-volume" type="range" min="0" max="100" step="1" value="20" /><b id="setup-audio-value">20 %</b></label>
-              </div>
-              <p class="setup-note">Les préférences de format des applications restent inchangées. Les réglages non choisis ici sont conservés.</p>
-            </div>
+            <p class="setup-note">Les applications et leurs installateurs seront rangés dans <code id="setup-directory"></code>.</p>
           </div>
         </div>
         <footer class="setup-footer">
           <span class="setup-progress" id="setup-progress" role="status" aria-live="polite"></span>
           <div class="setup-actions">
-            <button type="button" class="setup-back" id="setup-back" hidden>Retour</button>
-            <button type="button" class="setup-next" id="setup-next">Continuer <span>→</span></button>
-            <button type="button" class="setup-finish" id="setup-finish" hidden>Terminer la configuration <span>→</span></button>
+            <button type="button" class="setup-finish" id="setup-finish">Terminer <span>→</span></button>
           </div>
         </footer>
       </div>

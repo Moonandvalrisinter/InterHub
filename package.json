@@ -1,12 +1,12 @@
 {
   "name": "1hub",
-  "version": "1.0.0",
+  "version": "0.8.3",
   "description": "Un lanceur élégant pour InterMusic et InterMovies",
   "author": "InterHub",
   "main": "electron/main.cjs",
   "scripts": {
     "start": "electron .",
-    "dist": "electron-builder --win portable"
+    "dist": "electron-builder --win nsis"
   },
   "devDependencies": {
     "electron": "^41.7.1",
@@ -27,13 +27,21 @@
     "win": {
       "target": [
         {
-          "target": "portable",
-          "arch": ["x64"]
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
         }
       ]
     },
-    "portable": {
-      "artifactName": "InterHub-${version}.${ext}"
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "allowElevation": false,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "artifactName": "InterHub-Setup-${version}.${ext}",
+      "include": "build/installer.nsh"
     }
   }
 }

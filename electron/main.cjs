@@ -10,6 +10,10 @@ app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
 
 const musicRepositoryUrl = 'https://github.com/MoonInterMusic/InterMusic';
 const movieRepositoryUrl = 'https://github.com/Moonandvalrisinter/InterMovies';
+const localAppData = process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local');
+const suiteDirectory = path.join(localAppData, 'InterHub');
+const applicationsDirectory = path.join(suiteDirectory, 'Apps');
+const installersDirectory = path.join(suiteDirectory, 'Installers');
 
 const apps = {
   music: {
@@ -23,7 +27,8 @@ const apps = {
     windowsInstallerVersionPattern: /^InterMusic-Setup-(\d+(?:\.\d+){1,3})\.exe$/i,
     releasesApiUrl: 'https://api.github.com/repos/MoonInterMusic/InterMusic/releases?per_page=100',
     registryKey: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\InterMusic',
-    defaultInstall: path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Programs', 'intermusic', 'InterMusic.exe'),
+    defaultInstall: path.join(applicationsDirectory, 'InterMusic', 'InterMusic.exe'),
+    legacyInstall: path.join(localAppData, 'Programs', 'intermusic', 'InterMusic.exe'),
     sourceDir: 'InterMusic-1.3.4',
     executablePattern: /^intermusic(?!.*(?:setup|installer)).*\.exe$/i,
   },
@@ -38,7 +43,8 @@ const apps = {
     registryKey: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\InterMovies',
     releasesApiUrl: 'https://api.github.com/repos/Moonandvalrisinter/InterMovies/releases?per_page=100',
     windowsInstallerVersionPattern: /^InterMovies-Setup-(\d+(?:\.\d+){1,3})\.exe$/i,
-    defaultInstall: path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Programs', 'intermovies', 'Intermovies.exe'),
+    defaultInstall: path.join(applicationsDirectory, 'InterMovies', 'Intermovies.exe'),
+    legacyInstall: path.join(localAppData, 'Programs', 'intermovies', 'Intermovies.exe'),
     sourceDir: 'interMoovies',
     executablePattern: /^intermovies?.*\.exe$/i,
   },
@@ -46,6 +52,7 @@ const apps = {
 
 const running = new Map();
 const windowsReleaseCache = new Map();
+const startMenuCache = new Map();
 let mainWindow;
 let savedPaths = {};
 const defaultSetupPreferences = {
@@ -66,8 +73,10 @@ function setupPreferencesFile() {
   return path.join(app.getPath('userData'), 'setup-preferences.json');
 }
 
-function appSetupPreferencesFile(id) {
-  return path.join(app.getPath('userData'), 'applications', `${id}.json`);
+function ensureSuiteDirectories() {
+  for (const directory of [suiteDirectory, applicationsDirectory, installersDirectory]) {
+    fs.mkdirSync(directory, { recursive: true });
+  }
 }
 
 function loadSetupPreferences() {
@@ -107,6 +116,141 @@ function runFile(command, args) {
       resolve({ ok: !error, stdout: String(stdout || '') });
     });
   });
+}
+
+function runPowerShell(script, timeout = 10000) {
+  const encodedScript = Buffer.from(script, 'utf16le').toString('base64');
+  return new Promise((resolve, reject) => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-WindowStyle', 'Hidden', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', encodedScript], {
+      windowsHide: true,
+      timeout,
+    }, (error, stdout, stderr) => {
+      if (error) {
+        const failure = new Error(String(stderr || stdout || '').trim() || error.message);
+        failure.code = error.code;
+        reject(failure);
+        return;
+      }
+      resolve(String(stdout || '').trim());
+    });
+  });
+}
+
+function powershellQuote(value) {
+  return `'${String(value).replace(/'/g, "''")}'`;
+}
+
+function startMenuPattern(definition) {
+  return definition.id === 'music' ? '*intermusic*' : '*intermovies*';
+}
+
+async function findStartMenuApp(definition) {
+  if (process.platform !== 'win32') return null;
+  const cached = startMenuCache.get(definition.id);
+  if (cached && cached.expiresAt > Date.now()) return cached.app;
+
+  const pattern = startMenuPattern(definition);
+  const script = `$app = Get-StartApps | Where-Object { $_.Name -like '${pattern}' } | Select-Object -First 1; if ($app) { $app | Select-Object Name, AppID | ConvertTo-Json -Compress }`;
+  const output = await runPowerShell(script);
+  let appEntry = null;
+  if (output) {
+    try {
+      const parsed = JSON.parse(output);
+      if (typeof parsed.Name === 'string' && typeof parsed.AppID === 'string') appEntry = parsed;
+    } catch {
+      throw new Error(`La recherche de ${definition.name} dans le menu Démarrer a renvoyé un résultat invalide.`);
+    }
+  }
+  startMenuCache.set(definition.id, { app: appEntry, expiresAt: Date.now() + 30000 });
+  return appEntry;
+}
+
+async function findVisibleStartMenuWindow(definition, waitMilliseconds = 0) {
+  if (process.platform !== 'win32') return null;
+  const pattern = startMenuPattern(definition);
+  const script = [
+    "$ErrorActionPreference = 'SilentlyContinue'",
+    `$processPattern = '${pattern}'`,
+    `$deadline = [DateTime]::UtcNow.AddMilliseconds(${waitMilliseconds})`,
+    'do {',
+    '  $window = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and ($_.Name -like $processPattern -or $_.MainWindowTitle -like $processPattern) } | Select-Object -First 1 @{Name="pid";Expression={$_.Id}}, @{Name="title";Expression={$_.MainWindowTitle}}',
+    '  if ($window) { $window | ConvertTo-Json -Compress; exit 0 }',
+    `  if (${waitMilliseconds} -le 0) { break }`,
+    '  Start-Sleep -Milliseconds 350',
+    '} while ([DateTime]::UtcNow -lt $deadline)',
+    'exit 0',
+  ].join('; ');
+  const output = await runPowerShell(script, waitMilliseconds + 5000);
+  if (!output) return null;
+  try {
+    const window = JSON.parse(output);
+    return Number.isInteger(window.pid) && window.pid > 0 ? window : null;
+  } catch {
+    throw new Error(`Impossible de vérifier la fenêtre de ${definition.name}.`);
+  }
+}
+
+async function launchFromStartMenu(definition) {
+  const pattern = startMenuPattern(definition);
+  const script = [
+    `$app = Get-StartApps | Where-Object { $_.Name -like '${pattern}' } | Select-Object -First 1`,
+    'if ($app) {',
+    '  Start-Process "shell:AppsFolder\\$($app.AppID)"',
+    '  Write-Host "Lancement de : $($app.Name)"',
+    '} else {',
+    '  Write-Host "Application introuvable."',
+    '  exit 2',
+    '}',
+  ].join('; ');
+  try {
+    await runPowerShell(script, 15000);
+  } catch (error) {
+    throw new Error(error.code === 2
+      ? 'Application introuvable.'
+      : `Impossible de lancer ${definition.name} depuis le menu Démarrer : ${error.message}`);
+  }
+  const window = await findVisibleStartMenuWindow(definition, 20000);
+  if (!window) throw new Error(`${definition.name} n’a ouvert aucune fenêtre visible.`);
+  startMenuCache.delete(definition.id);
+  return window;
+}
+
+function startMenuShortcutPath(definition) {
+  const shortcutDirectory = path.join(process.env.APPDATA || path.join(os.homedir(), 'AppData', 'Roaming'), 'Microsoft', 'Windows', 'Start Menu', 'Programs');
+  return path.join(shortcutDirectory, `${definition.name}.lnk`);
+}
+
+async function createStartMenuShortcut(definition) {
+  const shortcutPath = startMenuShortcutPath(definition);
+  const shortcutDirectory = path.dirname(shortcutPath);
+  const script = `$shell = New-Object -ComObject WScript.Shell; $shortcut = $shell.CreateShortcut(${powershellQuote(shortcutPath)}); $shortcut.TargetPath = ${powershellQuote(definition.defaultInstall)}; $shortcut.WorkingDirectory = ${powershellQuote(path.dirname(definition.defaultInstall))}; $shortcut.Save()`;
+  await fs.promises.mkdir(shortcutDirectory, { recursive: true });
+  await runPowerShell(script);
+  startMenuCache.delete(definition.id);
+}
+
+async function removeStartMenuShortcut(definition) {
+  try {
+    await fs.promises.unlink(startMenuShortcutPath(definition));
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+  }
+  startMenuCache.delete(definition.id);
+}
+
+async function installPortableMovie(installer) {
+  const definition = apps.movies;
+  const installDirectory = path.dirname(definition.defaultInstall);
+  const temporary = `${definition.defaultInstall}.${process.pid}.part`;
+  await fs.promises.mkdir(installDirectory, { recursive: true });
+  try {
+    await fs.promises.copyFile(installer, temporary);
+    await fs.promises.rename(temporary, definition.defaultInstall);
+    await createStartMenuShortcut(definition);
+  } catch (error) {
+    await fs.promises.unlink(temporary).catch(() => {});
+    throw new Error(`Impossible d’installer InterMovies dans AppData : ${error.message}`);
+  }
 }
 
 async function findVisibleWindow(executable, waitMilliseconds = 0) {
@@ -166,7 +310,7 @@ async function downloadReleaseInstaller(definition, installer) {
   }
   if (!response.body) throw new Error(`La release de ${definition.name} n’a fourni aucun fichier.`);
 
-  const downloadDirectory = path.join(app.getPath('downloads'), 'InterHub');
+  const downloadDirectory = installersDirectory;
   await fs.promises.mkdir(downloadDirectory, { recursive: true });
   let destination = path.join(downloadDirectory, installer.name);
   if (fs.existsSync(destination)) {
@@ -339,7 +483,7 @@ function isValidExecutable(definition, filePath) {
 async function resolveExecutable(definition) {
   const installLocation = await registryValue(definition.registryKey, 'InstallLocation');
   const installedCandidates = [
-    definition.id === 'music' && installLocation && path.join(installLocation, 'InterMusic.exe'),
+    installLocation && path.join(installLocation, path.basename(definition.defaultInstall)),
   ].filter(Boolean);
   for (const candidate of installedCandidates) {
     if (isValidExecutable(definition, candidate)) {
@@ -350,7 +494,10 @@ async function resolveExecutable(definition) {
   const saved = savedPaths[definition.id];
   if (isValidExecutable(definition, saved)) return { executable: saved, source: 'Choisie sur cet appareil', uninstallable: true };
   if (isValidExecutable(definition, definition.defaultInstall)) {
-    return { executable: definition.defaultInstall, source: 'Installée', uninstallable: false };
+    return { executable: definition.defaultInstall, source: 'Installée dans InterHub', uninstallable: definition.id === 'movies', managedByHub: definition.id === 'movies' };
+  }
+  if (isValidExecutable(definition, definition.legacyInstall)) {
+    return { executable: definition.legacyInstall, source: 'Installée', uninstallable: false };
   }
 
   const workspace = path.resolve(app.getAppPath(), '..');
@@ -361,12 +508,18 @@ async function resolveExecutable(definition) {
     return { executable: localElectron, source: 'Version locale prête', appArgument: source, uninstallable: false };
   }
 
+  const startMenuApp = await findStartMenuApp(definition);
+  if (startMenuApp) {
+    return { executable: null, source: 'Installée via le menu Démarrer', startMenuApp, uninstallable: false };
+  }
+
   return { executable: null, source: 'À installer', uninstallable: false };
 }
 
 function findInstaller(definition, requiredVersion = null) {
   const workspace = path.resolve(app.getAppPath(), '..');
   const directories = [
+    installersDirectory,
     path.join(os.homedir(), 'Downloads'),
     path.join(workspace, definition.sourceDir),
     path.join(workspace, definition.sourceDir, 'release'),
@@ -388,21 +541,27 @@ function findInstaller(definition, requiredVersion = null) {
   return null;
 }
 
+async function openOrInstallRelease(definition, installer, source, version) {
+  if (definition.id === 'movies') {
+    await installPortableMovie(installer);
+    return { source: 'installed', version };
+  }
+  const error = await shell.openPath(installer);
+  if (error) throw new Error(`Impossible d’ouvrir l’installateur : ${error}`);
+  return { source, version };
+}
+
 async function installApp(id) {
   const definition = apps[id];
   if (!definition) throw new Error('Application inconnue.');
   const release = definition.releasesApiUrl ? await getLatestWindowsRelease(definition) : null;
   const installer = findInstaller(definition, release?.version);
   if (installer) {
-    const error = await shell.openPath(installer);
-    if (error) throw new Error(`Impossible d’ouvrir l’installateur : ${error}`);
-    return { source: 'local' };
+    return openOrInstallRelease(definition, installer, 'local', release?.version);
   }
   if (release) {
     const downloadedInstaller = await downloadReleaseInstaller(definition, release.installer);
-    const error = await shell.openPath(downloadedInstaller);
-    if (error) throw new Error(`Impossible d’ouvrir l’installateur téléchargé : ${error}`);
-    return { source: 'downloaded', version: release.version };
+    return openOrInstallRelease(definition, downloadedInstaller, 'downloaded', release.version);
   }
   if (definition.releasesApiUrl) {
     await shell.openExternal(`${definition.repositoryUrl}/releases`);
@@ -419,7 +578,9 @@ async function getApps() {
       checkForUpdate(definition, install),
       install.executable && !install.appArgument
         ? findVisibleWindow(install.executable)
-        : Promise.resolve(null),
+        : install.startMenuApp
+          ? findVisibleStartMenuWindow(definition)
+          : Promise.resolve(null),
     ]);
     const processRef = running.get(definition.id);
     const isRunning = install.appArgument
@@ -427,12 +588,13 @@ async function getApps() {
       : Boolean(window);
     if (isRunning && window) running.set(definition.id, { pid: window.pid });
     else if (processRef) running.delete(definition.id);
+    const isInstalled = Boolean(install.executable || install.startMenuApp);
     return {
       id: definition.id,
       name: definition.name,
       description: definition.description,
       accent: definition.accent,
-      status: isRunning ? 'running' : !install.executable ? 'missing' : update.status === 'available' ? 'update' : 'ready',
+      status: isRunning ? 'running' : !isInstalled ? 'missing' : update.status === 'available' ? 'update' : 'ready',
       statusLabel: isRunning ? 'En cours' : install.source,
       updateCheckStatus: update.status,
       installedVersion: update.installedVersion || null,
@@ -452,38 +614,22 @@ function broadcastApps() {
 }
 
 function completeSetup(input) {
-  const musicSurfaces = new Set(['obsidian', 'midnight', 'emerald', 'plum', 'light']);
-  const movieSurfaces = new Set(['cinema', 'midnight', 'forest', 'plum', 'slate']);
-  const themes = new Set(['studio', 'midnight', 'plum']);
   if (!input || !Array.isArray(input.selectedApps)
     || input.selectedApps.some(id => !Object.hasOwn(apps, id))
     || !input.selectedApps.length
-    || !themes.has(input.theme)
     || typeof input.backgroundMusic !== 'boolean'
     || typeof input.backgroundVolume !== 'number'
     || !Number.isFinite(input.backgroundVolume)
     || input.backgroundVolume < 0 || input.backgroundVolume > 1) {
     throw new Error('Les choix de la configuration sont invalides.');
   }
-  if (input.selectedApps.includes('music') && !musicSurfaces.has(input.musicSurface)) {
-    throw new Error('Le thème InterMusic sélectionné est invalide.');
-  }
-  if (input.selectedApps.includes('movies') && !movieSurfaces.has(input.movieSurface)) {
-    throw new Error('Le thème InterMovies sélectionné est invalide.');
-  }
 
   const selectedApps = [...new Set(input.selectedApps)];
-  for (const id of selectedApps) {
-    const surface = id === 'music' ? input.musicSurface : input.movieSurface;
-    const file = appSetupPreferencesFile(id);
-    fs.mkdirSync(path.dirname(file), { recursive: true });
-    fs.writeFileSync(file, JSON.stringify({ surface }));
-  }
+  ensureSuiteDirectories();
   setupPreferences = {
     ...setupPreferences,
     completed: true,
     selectedApps,
-    theme: input.theme,
     backgroundMusic: input.backgroundMusic,
     backgroundVolume: input.backgroundVolume,
   };
@@ -551,52 +697,15 @@ async function launchApp(id) {
   const definition = apps[id];
   if (!definition) throw new Error('Application inconnue.');
 
-  const install = await resolveExecutable(definition);
-  if (!install.executable) throw new Error(`Installez ${definition.name} ou choisissez son exécutable avec « Localiser ».`);
-
-  if (!install.appArgument && process.platform === 'win32') {
-    const existingWindow = await findVisibleWindow(install.executable);
-    if (existingWindow) {
-      running.set(id, { pid: existingWindow.pid });
-      return { apps: await getApps() };
-    }
-  } else if (running.has(id)) {
+  const startMenuApp = await findStartMenuApp(definition);
+  if (!startMenuApp) throw new Error('Application introuvable.');
+  const existingWindow = await findVisibleStartMenuWindow(definition);
+  if (existingWindow) {
+    running.set(id, { pid: existingWindow.pid });
     return { apps: await getApps() };
   }
-
-  const args = install.appArgument ? [install.appArgument] : [];
-  const child = spawn(install.executable, args, {
-    cwd: install.appArgument || path.dirname(install.executable),
-    detached: true,
-    stdio: 'ignore',
-    windowsHide: true,
-  });
-  child.unref();
-  if (install.appArgument || process.platform !== 'win32') {
-    running.set(id, child);
-    child.once('error', error => {
-      running.delete(id);
-      if (mainWindow && !mainWindow.isDestroyed()) {
-        mainWindow.webContents.send('apps:error', { id, message: error.message });
-      }
-      broadcastApps();
-    });
-    child.once('exit', () => {
-      if (running.get(id) === child) running.delete(id);
-      broadcastApps();
-    });
-  } else {
-    const spawnError = await new Promise(resolve => {
-      child.once('error', resolve);
-      child.once('spawn', () => resolve(null));
-    });
-    if (spawnError) throw new Error(`Impossible de démarrer ${definition.name} : ${spawnError.message}`);
-    const window = await findVisibleWindow(install.executable, 20000);
-    if (!window) {
-      throw new Error(`${definition.name} n’a ouvert aucune fenêtre visible. Vérifiez l’installation et réessayez.`);
-    }
-    running.set(id, { pid: window.pid });
-  }
+  const launchedWindow = await launchFromStartMenu(definition);
+  running.set(id, { pid: launchedWindow.pid });
   return { apps: await getApps() };
 }
 
@@ -622,9 +731,12 @@ async function uninstallApp(id) {
 
   if (!install.uninstallable && !savedPaths[id]) throw new Error(`${definition.name} ne peut pas être désinstallé depuis son dossier de développement.`);
   const isRegisteredInstall = Boolean(install.registered);
+  const isHubManagedInstall = Boolean(install.managedByHub);
   const message = isRegisteredInstall
     ? `Désinstaller ${definition.name} de cet appareil ? Ses fichiers personnels ne seront pas supprimés.`
-    : `Retirer le fichier ${path.basename(install.executable)} ? Les données personnelles de ${definition.name} seront conservées.`;
+    : isHubManagedInstall
+      ? `Retirer ${definition.name} du dossier InterHub ? Les données personnelles seront conservées.`
+      : `Retirer le fichier ${path.basename(install.executable)} ? Les données personnelles de ${definition.name} seront conservées.`;
   const answer = await dialog.showMessageBox(mainWindow, {
     type: 'warning',
     title: `Désinstaller ${definition.name}`,
@@ -651,7 +763,10 @@ async function uninstallApp(id) {
   }
 
   try {
-    await fs.promises.unlink(install.executable);
+    if (isHubManagedInstall) {
+      await removeStartMenuShortcut(definition);
+      await fs.promises.rm(path.dirname(install.executable), { recursive: true, force: false });
+    } else await fs.promises.unlink(install.executable);
   } catch (error) {
     throw new Error(`Le fichier n’a pas pu être retiré : ${error.message}`);
   }
@@ -676,6 +791,7 @@ app.whenReady().then(() => {
     completed: setupPreferences.completed,
     selectedApps: setupPreferences.selectedApps,
     theme: setupPreferences.theme,
+    installDirectory: suiteDirectory,
     backgroundMusic: setupPreferences.backgroundMusic,
     backgroundVolume: setupPreferences.backgroundVolume,
   }));

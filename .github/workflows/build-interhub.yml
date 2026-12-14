@@ -25,13 +25,13 @@ jobs:
       - name: Install dependencies
         run: npm ci
 
-      - name: Build portable Windows executable
+      - name: Build InterHub Windows installer
         run: npm run dist
 
-      - name: Upload executable
+      - name: Upload installer
         uses: actions/upload-artifact@v4
         with:
-          name: InterHub-Windows
-          path: release/InterHub-*.exe
+          name: InterHub-Setup-Windows
+          path: release/InterHub-Setup-*.exe
           if-no-files-found: error
           retention-days: 14
