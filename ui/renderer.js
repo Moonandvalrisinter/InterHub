@@ -6,10 +6,26 @@ const errorDescription = document.getElementById('error-description');
 const errorDismiss = document.getElementById('error-dismiss');
 const nav = document.getElementById('app-nav');
 const locateApp = document.getElementById('locate-app');
+const setupWizard = document.getElementById('setup-wizard');
+const setupProgress = document.getElementById('setup-progress');
+const setupMusicChoice = document.getElementById('setup-music');
+const setupMoviesChoice = document.getElementById('setup-movies');
+const setupMusicTheme = document.getElementById('setup-music-theme');
+const setupMoviesTheme = document.getElementById('setup-movies-theme');
+const setupAudioEnabled = document.getElementById('setup-audio-enabled');
+const setupAudioVolume = document.getElementById('setup-audio-volume');
+const setupAudioValue = document.getElementById('setup-audio-value');
+const audio = document.getElementById('background-audio');
+const audioToggle = document.getElementById('audio-toggle');
+const audioVolume = document.getElementById('audio-volume');
+const audioVolumeValue = document.getElementById('audio-volume-value');
 let toastTimer;
 let appsById = new Map();
 let activeAppId = 'music';
 let activeView = 'preview';
+let setupStep = 'apps';
+let audioPreferences = { enabled: true, volume: 0.2 };
+let audioSaveTimer;
 
 const appContent = {
   music: {
@@ -150,6 +166,8 @@ async function act(button, action) {
           ? updating
             ? `La mise à jour de ${app.name} a été lancée.`
             : `L’installateur de ${app.name} a été lancé.`
+          : result.source === 'downloaded'
+            ? `L’installateur de ${app.name} a été téléchargé et lancé.`
           : result.source === 'releases'
             ? `La page des versions de ${app.name} s’est ouverte.`
             : `${updating ? 'La page de mise à jour' : 'La page de téléchargement'} de ${app.name} s’est ouverte.`);
@@ -209,6 +227,165 @@ document.querySelectorAll('[data-window-action]').forEach(button => {
   button.addEventListener('click', () => window.onehub.windowAction(button.dataset.windowAction));
 });
 
+function updateAudioControls() {
+  const percent = Math.round(audioPreferences.volume * 100);
+  audio.volume = audioPreferences.volume;
+  audioToggle.setAttribute('aria-pressed', String(audioPreferences.enabled));
+  audioToggle.setAttribute('aria-label', audioPreferences.enabled ? 'Couper la musique d’ambiance' : 'Activer la musique d’ambiance');
+  audioToggle.title = audioPreferences.enabled ? 'Couper la musique d’ambiance' : 'Activer la musique d’ambiance';
+  audioToggle.querySelector('.tooltip').textContent = audioToggle.title;
+  audioVolume.value = String(percent);
+  audioVolumeValue.textContent = `${percent} %`;
+}
+
+function playBackgroundMusic() {
+  if (!audioPreferences.enabled) {
+    audio.pause();
+    return;
+  }
+  audio.volume = audioPreferences.volume;
+  audio.play().catch(error => {
+    if (audioPreferences.enabled) notify(`La musique d’ambiance n’a pas pu être lue : ${error.message}`, true);
+  });
+}
+
+function saveAudioPreferences() {
+  clearTimeout(audioSaveTimer);
+  audioSaveTimer = setTimeout(() => {
+    window.onehub?.saveAudioPreferences(audioPreferences).catch(error => notify(error.message, true));
+  }, 250);
+}
+
+function applyHubTheme(theme) {
+  document.body.dataset.hubTheme = ['studio', 'midnight', 'plum'].includes(theme) ? theme : 'studio';
+  document.querySelectorAll('[data-theme-option]').forEach(option => {
+    option.classList.toggle('selected', option.dataset.themeOption === document.body.dataset.hubTheme);
+  });
+}
+
+function setSetupStep(step) {
+  setupStep = step;
+  document.querySelectorAll('[data-setup-step]').forEach(section => {
+    section.hidden = section.dataset.setupStep !== step;
+  });
+  document.querySelector('#setup-back').hidden = step === 'apps';
+  document.querySelector('#setup-next').hidden = step !== 'apps';
+  document.querySelector('#setup-finish').hidden = step !== 'appearance';
+  document.querySelector('.setup-version').textContent = step === 'apps' ? '01 / 02' : '02 / 02';
+  document.querySelectorAll('.setup-step-dots i').forEach((dot, index) => {
+    dot.classList.toggle('active', index === (step === 'apps' ? 0 : 1));
+  });
+  document.getElementById('setup-kicker').textContent = step === 'apps'
+    ? 'VOTRE ESPACE, VOS APPLICATIONS'
+    : 'UNE AMBIANCE À VOTRE IMAGE';
+  document.getElementById('setup-title').innerHTML = step === 'apps'
+    ? 'Quelles applications<br />souhaitez-vous installer&nbsp;?'
+    : 'Choisissez votre<br />ambiance.';
+  document.getElementById('setup-description').textContent = step === 'apps'
+    ? 'Choisissez une ou plusieurs applications. InterHub téléchargera leur installateur depuis leurs releases officielles.'
+    : 'Personnalisez le hub et choisissez le thème de chaque application sélectionnée.';
+  setupProgress.textContent = '';
+}
+
+function updateSetupAppThemes() {
+  setupMusicTheme.closest('.setup-setting').hidden = !setupMusicChoice.checked;
+  setupMoviesTheme.closest('.setup-setting').hidden = !setupMoviesChoice.checked;
+}
+
+async function finishSetup() {
+  const selectedApps = [setupMusicChoice, setupMoviesChoice]
+    .filter(input => input.checked)
+    .map(input => input.value);
+  if (!selectedApps.length) {
+    setupProgress.textContent = 'Sélectionnez au moins une application.';
+    return;
+  }
+  const theme = document.querySelector('input[name="hub-theme"]:checked').value;
+  const settings = {
+    selectedApps,
+    theme,
+    backgroundMusic: setupAudioEnabled.checked,
+    backgroundVolume: Number(setupAudioVolume.value) / 100,
+    musicSurface: setupMusicTheme.value,
+    movieSurface: setupMoviesTheme.value,
+  };
+  const finishButton = document.getElementById('setup-finish');
+  finishButton.disabled = true;
+  setupProgress.textContent = 'Enregistrement de votre configuration…';
+  try {
+    const result = await window.onehub.completeSetup(settings);
+    applyHubTheme(theme);
+    audioPreferences = { enabled: settings.backgroundMusic, volume: settings.backgroundVolume };
+    updateAudioControls();
+    setupWizard.hidden = true;
+    renderApps(result.apps);
+    playBackgroundMusic();
+
+    for (const id of selectedApps) {
+      const selectedApp = result.apps.find(item => item.id === id);
+      if (selectedApp && ['ready', 'running'].includes(selectedApp.status)) continue;
+      const definition = appContent[id];
+      setupProgress.textContent = `Préparation de ${definition.name}…`;
+      try {
+        const install = await window.onehub.install(id);
+        if (install.source === 'downloaded') notify(`L’installateur de ${definition.name} a été téléchargé et lancé.`);
+        else if (install.source === 'local') notify(`L’installateur de ${definition.name} a été lancé.`);
+        else if (install.source === 'releases') notify(`Aucun installateur n’est encore publié pour ${definition.name} ; sa page des versions est ouverte.`);
+      } catch (error) {
+        notify(`Impossible de préparer ${definition.name} : ${error.message}`, true);
+      }
+    }
+    setupProgress.textContent = 'Configuration terminée. Les préférences des applications seront appliquées à leur prochaine ouverture.';
+  } catch (error) {
+    setupProgress.textContent = error.message || 'Impossible d’enregistrer la configuration.';
+  } finally {
+    finishButton.disabled = false;
+  }
+}
+
+setupMusicChoice.addEventListener('change', updateSetupAppThemes);
+setupMoviesChoice.addEventListener('change', updateSetupAppThemes);
+setupAudioEnabled.addEventListener('change', () => {
+  audioPreferences.enabled = setupAudioEnabled.checked;
+  updateAudioControls();
+  playBackgroundMusic();
+});
+setupAudioVolume.addEventListener('input', () => {
+  const percent = Number(setupAudioVolume.value);
+  audioPreferences.volume = percent / 100;
+  setupAudioValue.textContent = `${percent} %`;
+  updateAudioControls();
+  if (audioPreferences.enabled) playBackgroundMusic();
+});
+document.querySelectorAll('input[name="hub-theme"]').forEach(input => {
+  input.addEventListener('change', () => applyHubTheme(input.value));
+});
+document.getElementById('setup-next').addEventListener('click', () => {
+  if (!setupMusicChoice.checked && !setupMoviesChoice.checked) {
+    setupProgress.textContent = 'Sélectionnez au moins une application.';
+    return;
+  }
+  updateSetupAppThemes();
+  setSetupStep('appearance');
+});
+document.getElementById('setup-back').addEventListener('click', () => setSetupStep('apps'));
+document.getElementById('setup-finish').addEventListener('click', finishSetup);
+audioToggle.addEventListener('click', () => {
+  audioPreferences.enabled = !audioPreferences.enabled;
+  updateAudioControls();
+  playBackgroundMusic();
+  saveAudioPreferences();
+});
+audioVolume.addEventListener('input', () => {
+  audioPreferences.volume = Number(audioVolume.value) / 100;
+  updateAudioControls();
+  if (audioPreferences.enabled) playBackgroundMusic();
+  saveAudioPreferences();
+});
+audio.addEventListener('error', () => {
+  if (audioPreferences.enabled) notify('La musique d’ambiance est indisponible. Vérifiez votre connexion Internet.', true);
+});
+
 selectApp(activeAppId);
 if (window.onehub) {
   window.onehub.onAppsChanged(renderApps);
@@ -217,6 +394,26 @@ if (window.onehub) {
     notify(`Impossible de lancer ${app?.name || 'l’application'} : ${message}`, true);
   });
   window.onehub.listApps().then(renderApps).catch(error => notify(error.message, true));
+  window.onehub.onDownloadProgress(({ id, percent }) => {
+    if (percent !== null) setupProgress.textContent = `Téléchargement de ${appContent[id]?.name || id} : ${percent} %`;
+  });
+  window.onehub.getSetupState().then(settings => {
+    applyHubTheme(settings.theme);
+    audioPreferences = {
+      enabled: settings.backgroundMusic,
+      volume: settings.backgroundVolume,
+    };
+    setupAudioEnabled.checked = audioPreferences.enabled;
+    setupAudioVolume.value = String(Math.round(audioPreferences.volume * 100));
+    setupAudioValue.textContent = `${Math.round(audioPreferences.volume * 100)} %`;
+    updateAudioControls();
+    if (settings.completed) {
+      playBackgroundMusic();
+      return;
+    }
+    setupWizard.hidden = false;
+    setSetupStep('apps');
+  }).catch(error => notify(error.message, true));
   window.addEventListener('focus', () => {
     window.onehub.listApps().then(renderApps).catch(error => notify(error.message, true));
   });

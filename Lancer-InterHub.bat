@@ -1,6 +1,6 @@
 @echo off
 setlocal
-set "LAUNCHER=%~dp0release-interhub\InterHub-1.0.0.exe"
+set "LAUNCHER=%~dp0release\InterHub-1.0.0.exe"
 
 if not exist "%LAUNCHER%" (
   echo Launcher introuvable : "%LAUNCHER%"

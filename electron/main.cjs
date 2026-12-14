@@ -1,11 +1,15 @@
-const { app, BrowserWindow, dialog, ipcMain, shell } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain, screen, shell } = require('electron');
 const { spawn, execFile } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
 const os = require('node:os');
+const { Readable, Transform } = require('node:stream');
+const { pipeline } = require('node:stream/promises');
 
-const repositoryUrl = 'https://github.com/MoonInterMusic/InterMusic';
-const downloadUrl = `${repositoryUrl}/releases/latest`;
+app.commandLine.appendSwitch('autoplay-policy', 'no-user-gesture-required');
+
+const musicRepositoryUrl = 'https://github.com/MoonInterMusic/InterMusic';
+const movieRepositoryUrl = 'https://github.com/Moonandvalrisinter/InterMovies';
 
 const apps = {
   music: {
@@ -13,8 +17,8 @@ const apps = {
     name: 'InterMusic',
     description: 'Votre espace musique, entre découvertes et playlists.',
     accent: '#e05b3f',
-    repositoryUrl,
-    downloadUrl,
+    repositoryUrl: musicRepositoryUrl,
+    downloadUrl: `${musicRepositoryUrl}/releases/latest`,
     installerPattern: /^InterMusic-Setup(?:-[\w.-]+)?\.exe$/i,
     windowsInstallerVersionPattern: /^InterMusic-Setup-(\d+(?:\.\d+){1,3})\.exe$/i,
     releasesApiUrl: 'https://api.github.com/repos/MoonInterMusic/InterMusic/releases?per_page=100',
@@ -28,10 +32,12 @@ const apps = {
     name: 'InterMovies',
     description: 'Le cinéma et les séries, réunis dans votre cinémathèque.',
     accent: '#d6a86a',
-    repositoryUrl,
-    downloadUrl,
+    repositoryUrl: movieRepositoryUrl,
+    downloadUrl: `${movieRepositoryUrl}/releases`,
     installerPattern: /^InterMovies-Setup(?:-[\w.-]+)?\.exe$/i,
     registryKey: 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\InterMovies',
+    releasesApiUrl: 'https://api.github.com/repos/Moonandvalrisinter/InterMovies/releases?per_page=100',
+    windowsInstallerVersionPattern: /^InterMovies-Setup-(\d+(?:\.\d+){1,3})\.exe$/i,
     defaultInstall: path.join(process.env.LOCALAPPDATA || path.join(os.homedir(), 'AppData', 'Local'), 'Programs', 'intermovies', 'Intermovies.exe'),
     sourceDir: 'interMoovies',
     executablePattern: /^intermovies?.*\.exe$/i,
@@ -42,10 +48,43 @@ const running = new Map();
 const windowsReleaseCache = new Map();
 let mainWindow;
 let savedPaths = {};
+const defaultSetupPreferences = {
+  completed: false,
+  selectedApps: [],
+  theme: 'studio',
+  backgroundMusic: true,
+  backgroundVolume: 0.2,
+};
+let setupPreferences = { ...defaultSetupPreferences };
 const updateCacheTtl = 15 * 60 * 1000;
 
 function dataFile() {
   return path.join(app.getPath('userData'), 'installations.json');
+}
+
+function setupPreferencesFile() {
+  return path.join(app.getPath('userData'), 'setup-preferences.json');
+}
+
+function appSetupPreferencesFile(id) {
+  return path.join(app.getPath('userData'), 'applications', `${id}.json`);
+}
+
+function loadSetupPreferences() {
+  try {
+    const saved = JSON.parse(fs.readFileSync(setupPreferencesFile(), 'utf8'));
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) {
+      throw new Error('Fichier de préférences invalide.');
+    }
+    setupPreferences = { ...defaultSetupPreferences, ...saved };
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw new Error(`Impossible de lire les préférences d’InterHub : ${error.message}`);
+  }
+}
+
+function saveSetupPreferences() {
+  fs.mkdirSync(path.dirname(setupPreferencesFile()), { recursive: true });
+  fs.writeFileSync(setupPreferencesFile(), JSON.stringify(setupPreferences, null, 2));
 }
 
 function loadSavedPaths() {
@@ -68,6 +107,98 @@ function runFile(command, args) {
       resolve({ ok: !error, stdout: String(stdout || '') });
     });
   });
+}
+
+async function findVisibleWindow(executable, waitMilliseconds = 0) {
+  if (process.platform !== 'win32') return null;
+  const targetPath = executable.replace(/'/g, "''");
+  const processName = path.parse(executable).name.replace(/'/g, "''");
+  const script = [
+    "$ProgressPreference = 'SilentlyContinue'",
+    "$ErrorActionPreference = 'SilentlyContinue'",
+    `$targetPath = '${targetPath}'`,
+    `$processName = '${processName}'`,
+    `$deadline = [DateTime]::UtcNow.AddMilliseconds(${waitMilliseconds})`,
+    'do {',
+    '  $window = Get-Process -Name $processName | Where-Object { $_.Path -and $_.Path -ieq $targetPath -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1 @{Name="pid";Expression={$_.Id}}, @{Name="title";Expression={$_.MainWindowTitle}}',
+    '  if ($window) { $window | ConvertTo-Json -Compress; exit 0 }',
+    `  if (${waitMilliseconds} -le 0) { break }`,
+    '  Start-Sleep -Milliseconds 350',
+    '} while ([DateTime]::UtcNow -lt $deadline)',
+    'exit 2',
+  ].join('; ');
+  const encodedScript = Buffer.from(script, 'utf16le').toString('base64');
+  const result = await new Promise(resolve => {
+    execFile('powershell.exe', ['-NoProfile', '-NonInteractive', '-EncodedCommand', encodedScript], {
+      windowsHide: true,
+      timeout: waitMilliseconds + 5000,
+    }, (error, stdout) => resolve({ error, stdout: String(stdout || '').trim() }));
+  });
+  if (!result.stdout) return null;
+  let window;
+  try {
+    window = JSON.parse(result.stdout);
+  } catch {
+    throw new Error(`Impossible de vérifier la fenêtre de ${path.basename(executable)}.`);
+  }
+  return Number.isInteger(window.pid) && window.pid > 0 ? window : null;
+}
+
+function reportDownloadProgress(id, downloaded, total) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  const percent = total > 0 ? Math.min(100, Math.floor(downloaded / total * 100)) : null;
+  mainWindow.webContents.send('apps:download-progress', { id, downloaded, total, percent });
+}
+
+async function downloadReleaseInstaller(definition, installer) {
+  const response = await fetch(installer.url, {
+    headers: { 'User-Agent': 'InterHub' },
+    signal: AbortSignal.timeout(180000),
+  });
+  const finalUrl = new URL(response.url);
+  if (!response.ok || finalUrl.protocol !== 'https:'
+    || !['github.com', 'release-assets.githubusercontent.com', 'objects.githubusercontent.com'].includes(finalUrl.hostname)) {
+    throw new Error(`Impossible de télécharger l’installateur de ${definition.name} (HTTP ${response.status}).`);
+  }
+  const contentLength = Number(response.headers.get('content-length'));
+  if (Number.isFinite(contentLength) && contentLength > 0 && contentLength !== installer.size) {
+    throw new Error(`La taille de l’installateur de ${definition.name} ne correspond pas à la release.`);
+  }
+  if (!response.body) throw new Error(`La release de ${definition.name} n’a fourni aucun fichier.`);
+
+  const downloadDirectory = path.join(app.getPath('downloads'), 'InterHub');
+  await fs.promises.mkdir(downloadDirectory, { recursive: true });
+  let destination = path.join(downloadDirectory, installer.name);
+  if (fs.existsSync(destination)) {
+    const extension = path.extname(installer.name);
+    const basename = path.basename(installer.name, extension);
+    destination = path.join(downloadDirectory, `${basename}-${Date.now()}${extension}`);
+  }
+  const temporary = `${destination}.${process.pid}.part`;
+  let downloaded = 0;
+  let lastReportedAt = 0;
+  const progress = new Transform({
+    transform(chunk, encoding, callback) {
+      downloaded += chunk.length;
+      const now = Date.now();
+      if (now - lastReportedAt >= 250 || downloaded === installer.size) {
+        reportDownloadProgress(definition.id, downloaded, installer.size);
+        lastReportedAt = now;
+      }
+      callback(null, chunk);
+    },
+  });
+  try {
+    await pipeline(Readable.fromWeb(response.body), progress, fs.createWriteStream(temporary, { flags: 'wx' }));
+    if (downloaded !== installer.size) {
+      throw new Error(`Téléchargement incomplet de l’installateur de ${definition.name}.`);
+    }
+    await fs.promises.rename(temporary, destination);
+    return destination;
+  } catch (error) {
+    await fs.promises.unlink(temporary).catch(() => {});
+    throw error;
+  }
 }
 
 function parseVersion(value) {
@@ -109,20 +240,35 @@ async function getLatestWindowsRelease(definition) {
         if (release.draft || release.prerelease || !Array.isArray(release.assets)) continue;
         const installer = release.assets.find(asset => definition.windowsInstallerVersionPattern.test(asset.name));
         const version = installer && definition.windowsInstallerVersionPattern.exec(installer.name)?.[1];
-        if (!version) continue;
+        if (!version || typeof installer.browser_download_url !== 'string') continue;
 
         const pageUrl = new URL(release.html_url);
-        if (pageUrl.hostname !== 'github.com' || !pageUrl.pathname.includes('/InterMusic/releases/tag/')) {
+        const repositoryPath = new URL(definition.repositoryUrl).pathname;
+        if (pageUrl.hostname !== 'github.com' || !pageUrl.pathname.startsWith(`${repositoryPath}/releases/tag/`)) {
           throw new Error('Lien de version Windows GitHub invalide.');
         }
-        const result = { version, pageUrl: pageUrl.href };
+        const installerUrl = new URL(installer.browser_download_url);
+        if (installerUrl.protocol !== 'https:' || installerUrl.hostname !== 'github.com'
+          || !installerUrl.pathname.startsWith(`${repositoryPath}/releases/download/`)
+          || !Number.isSafeInteger(installer.size) || installer.size <= 0 || installer.size > 1024 ** 3) {
+          throw new Error('Lien ou taille de l’installateur Windows GitHub invalide.');
+        }
+        const result = {
+          version,
+          pageUrl: pageUrl.href,
+          installer: { name: installer.name, url: installerUrl.href, size: installer.size },
+        };
         windowsReleaseCache.set(definition.releasesApiUrl, {
           release: result,
           expiresAt: Date.now() + updateCacheTtl,
         });
         return result;
       }
-      throw new Error('Aucun installateur Windows trouvé dans les versions GitHub.');
+      windowsReleaseCache.set(definition.releasesApiUrl, {
+        release: null,
+        expiresAt: Date.now() + updateCacheTtl,
+      });
+      return null;
     } catch (error) {
       windowsReleaseCache.set(definition.releasesApiUrl, {
         error,
@@ -245,14 +391,7 @@ function findInstaller(definition, requiredVersion = null) {
 async function installApp(id) {
   const definition = apps[id];
   if (!definition) throw new Error('Application inconnue.');
-  let release = null;
-  if (definition.releasesApiUrl) {
-    try {
-      release = await getLatestWindowsRelease(definition);
-    } catch {
-      release = null;
-    }
-  }
+  const release = definition.releasesApiUrl ? await getLatestWindowsRelease(definition) : null;
   const installer = findInstaller(definition, release?.version);
   if (installer) {
     const error = await shell.openPath(installer);
@@ -260,8 +399,10 @@ async function installApp(id) {
     return { source: 'local' };
   }
   if (release) {
-    await shell.openExternal(release.pageUrl);
-    return { source: 'web', version: release.version };
+    const downloadedInstaller = await downloadReleaseInstaller(definition, release.installer);
+    const error = await shell.openPath(downloadedInstaller);
+    if (error) throw new Error(`Impossible d’ouvrir l’installateur téléchargé : ${error}`);
+    return { source: 'downloaded', version: release.version };
   }
   if (definition.releasesApiUrl) {
     await shell.openExternal(`${definition.repositoryUrl}/releases`);
@@ -274,10 +415,18 @@ async function installApp(id) {
 async function getApps() {
   const list = await Promise.all(Object.values(apps).map(async definition => {
     const install = await resolveExecutable(definition);
-    const update = await checkForUpdate(definition, install);
+    const [update, window] = await Promise.all([
+      checkForUpdate(definition, install),
+      install.executable && !install.appArgument
+        ? findVisibleWindow(install.executable)
+        : Promise.resolve(null),
+    ]);
     const processRef = running.get(definition.id);
-    const isRunning = Boolean(processRef && processRef.exitCode === null && !processRef.killed);
-    if (processRef && !isRunning) running.delete(definition.id);
+    const isRunning = install.appArgument
+      ? Boolean(processRef && processRef.exitCode === null && !processRef.killed)
+      : Boolean(window);
+    if (isRunning && window) running.set(definition.id, { pid: window.pid });
+    else if (processRef) running.delete(definition.id);
     return {
       id: definition.id,
       name: definition.name,
@@ -302,10 +451,67 @@ function broadcastApps() {
   }
 }
 
+function completeSetup(input) {
+  const musicSurfaces = new Set(['obsidian', 'midnight', 'emerald', 'plum', 'light']);
+  const movieSurfaces = new Set(['cinema', 'midnight', 'forest', 'plum', 'slate']);
+  const themes = new Set(['studio', 'midnight', 'plum']);
+  if (!input || !Array.isArray(input.selectedApps)
+    || input.selectedApps.some(id => !Object.hasOwn(apps, id))
+    || !input.selectedApps.length
+    || !themes.has(input.theme)
+    || typeof input.backgroundMusic !== 'boolean'
+    || typeof input.backgroundVolume !== 'number'
+    || !Number.isFinite(input.backgroundVolume)
+    || input.backgroundVolume < 0 || input.backgroundVolume > 1) {
+    throw new Error('Les choix de la configuration sont invalides.');
+  }
+  if (input.selectedApps.includes('music') && !musicSurfaces.has(input.musicSurface)) {
+    throw new Error('Le thème InterMusic sélectionné est invalide.');
+  }
+  if (input.selectedApps.includes('movies') && !movieSurfaces.has(input.movieSurface)) {
+    throw new Error('Le thème InterMovies sélectionné est invalide.');
+  }
+
+  const selectedApps = [...new Set(input.selectedApps)];
+  for (const id of selectedApps) {
+    const surface = id === 'music' ? input.musicSurface : input.movieSurface;
+    const file = appSetupPreferencesFile(id);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, JSON.stringify({ surface }));
+  }
+  setupPreferences = {
+    ...setupPreferences,
+    completed: true,
+    selectedApps,
+    theme: input.theme,
+    backgroundMusic: input.backgroundMusic,
+    backgroundVolume: input.backgroundVolume,
+  };
+  saveSetupPreferences();
+
+  if (mainWindow && !mainWindow.isDestroyed()) {
+    const workArea = screen.getDisplayMatching(mainWindow.getBounds()).workArea;
+    const width = Math.min(1180, workArea.width);
+    const height = Math.min(800, workArea.height);
+    mainWindow.setBounds({
+      x: workArea.x + Math.round((workArea.width - width) / 2),
+      y: workArea.y + Math.round((workArea.height - height) / 2),
+      width,
+      height,
+    });
+  }
+}
+
 function createWindow() {
+  const workArea = screen.getPrimaryDisplay().workArea;
+  const firstRun = !setupPreferences.completed;
+  const width = firstRun ? workArea.width : Math.min(1180, workArea.width);
+  const height = firstRun ? workArea.height : Math.min(800, workArea.height);
   mainWindow = new BrowserWindow({
-    width: 1180,
-    height: 800,
+    width,
+    height,
+    x: workArea.x + Math.round((workArea.width - width) / 2),
+    y: workArea.y + Math.round((workArea.height - height) / 2),
     minWidth: 760,
     minHeight: 640,
     backgroundColor: '#11100f',
@@ -344,10 +550,19 @@ async function locateApp(id) {
 async function launchApp(id) {
   const definition = apps[id];
   if (!definition) throw new Error('Application inconnue.');
-  if (running.has(id)) return { apps: await getApps() };
 
   const install = await resolveExecutable(definition);
   if (!install.executable) throw new Error(`Installez ${definition.name} ou choisissez son exécutable avec « Localiser ».`);
+
+  if (!install.appArgument && process.platform === 'win32') {
+    const existingWindow = await findVisibleWindow(install.executable);
+    if (existingWindow) {
+      running.set(id, { pid: existingWindow.pid });
+      return { apps: await getApps() };
+    }
+  } else if (running.has(id)) {
+    return { apps: await getApps() };
+  }
 
   const args = install.appArgument ? [install.appArgument] : [];
   const child = spawn(install.executable, args, {
@@ -357,30 +572,43 @@ async function launchApp(id) {
     windowsHide: true,
   });
   child.unref();
-  running.set(id, child);
-  child.once('error', error => {
-    running.delete(id);
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.send('apps:error', { id, message: error.message });
+  if (install.appArgument || process.platform !== 'win32') {
+    running.set(id, child);
+    child.once('error', error => {
+      running.delete(id);
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send('apps:error', { id, message: error.message });
+      }
+      broadcastApps();
+    });
+    child.once('exit', () => {
+      if (running.get(id) === child) running.delete(id);
+      broadcastApps();
+    });
+  } else {
+    const spawnError = await new Promise(resolve => {
+      child.once('error', resolve);
+      child.once('spawn', () => resolve(null));
+    });
+    if (spawnError) throw new Error(`Impossible de démarrer ${definition.name} : ${spawnError.message}`);
+    const window = await findVisibleWindow(install.executable, 20000);
+    if (!window) {
+      throw new Error(`${definition.name} n’a ouvert aucune fenêtre visible. Vérifiez l’installation et réessayez.`);
     }
-    broadcastApps();
-  });
-  child.once('exit', () => {
-    if (running.get(id) === child) running.delete(id);
-    broadcastApps();
-  });
+    running.set(id, { pid: window.pid });
+  }
   return { apps: await getApps() };
 }
 
 async function stopApp(id) {
-  const child = running.get(id);
-  if (!child) return { apps: await getApps() };
+  const processRef = running.get(id);
+  if (!processRef) return { apps: await getApps() };
 
-  if (process.platform === 'win32' && child.pid) {
-    const result = await runFile('taskkill.exe', ['/PID', String(child.pid), '/T', '/F']);
-    if (!result.ok && child.exitCode === null) throw new Error('Impossible d’arrêter le processus. Fermez l’application puis réessayez.');
-  } else if (child.exitCode === null) {
-    child.kill('SIGTERM');
+  if (process.platform === 'win32' && processRef.pid) {
+    const result = await runFile('taskkill.exe', ['/PID', String(processRef.pid), '/T', '/F']);
+    if (!result.ok) throw new Error('Impossible d’arrêter le processus. Fermez l’application puis réessayez.');
+  } else if (processRef.exitCode === null) {
+    processRef.kill('SIGTERM');
   }
   running.delete(id);
   return { apps: await getApps() };
@@ -439,6 +667,36 @@ app.whenReady().then(() => {
   } catch (error) {
     dialog.showErrorBox('InterHub — installations enregistrées', error.message);
   }
+  try {
+    loadSetupPreferences();
+  } catch (error) {
+    dialog.showErrorBox('InterHub — préférences', error.message);
+  }
+  ipcMain.handle('setup:state', () => ({
+    completed: setupPreferences.completed,
+    selectedApps: setupPreferences.selectedApps,
+    theme: setupPreferences.theme,
+    backgroundMusic: setupPreferences.backgroundMusic,
+    backgroundVolume: setupPreferences.backgroundVolume,
+  }));
+  ipcMain.handle('setup:complete', async (_, input) => {
+    completeSetup(input);
+    return { apps: await getApps() };
+  });
+  ipcMain.handle('setup:audio', (_, input) => {
+    if (!input || typeof input.enabled !== 'boolean'
+      || typeof input.volume !== 'number' || !Number.isFinite(input.volume)
+      || input.volume < 0 || input.volume > 1) {
+      throw new Error('Les préférences audio sont invalides.');
+    }
+    setupPreferences = {
+      ...setupPreferences,
+      backgroundMusic: input.enabled,
+      backgroundVolume: input.volume,
+    };
+    saveSetupPreferences();
+    return true;
+  });
   ipcMain.handle('apps:list', getApps);
   ipcMain.handle('apps:launch', (_, id) => launchApp(id));
   ipcMain.handle('apps:stop', (_, id) => stopApp(id));

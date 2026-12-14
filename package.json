@@ -15,7 +15,7 @@
   "build": {
     "appId": "fun.interhub.1hub",
     "productName": "InterHub",
-    "compression": "store",
+    "compression": "maximum",
     "files": [
       "electron/**",
       "ui/**",
